@@ -53,6 +53,7 @@ class MainActivity : Activity() {
     private var pageStartedAt = 0L
     private var lastNativeError = ""
     private val coverErrors = CoverErrors()
+    private val automaticCovers by lazy { assets.open("automatic-covers.js").bufferedReader().use { it.readText() } }
     private val coverScript by lazy { assets.open("cover-diagnostics.js").bufferedReader().use { it.readText() } }
     private var lastNetworkReport = "Проверка сети ещё не запускалась"
     private var runningProfile = 9
@@ -518,12 +519,18 @@ class MainActivity : Activity() {
                 ui.accountPage(host)
                 if (host != null) event("Переход входа: $host")
             }
-            override fun onPageCommitVisible(v: WebView, url: String?) { if (!mainPageFailed) v.visibility = View.VISIBLE }
+            override fun onPageCommitVisible(v: WebView, url: String?) {
+                if (!mainPageFailed) {
+                    v.visibility = View.VISIBLE
+                    if (NavigationPolicy.isContentPage(url.orEmpty())) v.evaluateJavascript(automaticCovers, null)
+                }
+            }
             override fun onPageFinished(v: WebView, url: String?) {
                 if (!mainPageFailed && NavigationPolicy.allows(url.orEmpty())) {
                     currentUrl = url.orEmpty()
                     if (NavigationPolicy.isContentPage(currentUrl)) {
                         preferences.edit().putString("lastPageUrl", currentUrl).apply()
+                        v.evaluateJavascript(automaticCovers, null)
                         installMediaProbe(v)
                     }
                     CookieManager.getInstance().flush()
