@@ -52,6 +52,8 @@ class MainActivity : Activity() {
     private var authPageFailed = false
     private var pageStartedAt = 0L
     private var lastNativeError = ""
+    private val coverErrors = CoverErrors()
+    private val coverScript by lazy { assets.open("cover-diagnostics.js").bufferedReader().use { it.readText() } }
     private var lastNetworkReport = "Проверка сети ещё не запускалась"
     private var runningProfile = 9
     private var runningCustom = ""
@@ -177,7 +179,7 @@ class MainActivity : Activity() {
                     ui.item(help, "info", "Помощь со входом", "Ограничения Google и внешний браузер") { accountHelp() }
                     ui.section(body, "Поддержка")
                     val tools = ui.card(body)
-                    ui.item(tools, "code", "Диагностика", "Состояние видео, обхода и журнал") { diagnostics() }
+                    ui.item(tools, "code", "Диагностика", "Соединение, обложки, видео и журнал") { diagnostics() }
                     ui.divider(tools)
                     ui.item(tools, "info", "О приложении", "Версия, компоненты и лицензии") { showAbout() }
                     ui.note(body, "Проверяйте настройки и смотрите видео только на стоянке.")
@@ -331,8 +333,7 @@ class MainActivity : Activity() {
                 updateDialog?.dismiss()
                 val dialog = AlertDialog.Builder(this)
                 result.fold(onSuccess = { release ->
-                    val installed = requireNotNull(UpdatePolicy.version(BuildConfig.VERSION_NAME))
-                    if (release.version > installed) {
+                    if (UpdatePolicy.isNewerStable(release.version, BuildConfig.VERSION_NAME)) {
                         dialog.setTitle("Доступна версия ${release.version}")
                             .setMessage("Установлена версия ${BuildConfig.VERSION_NAME}." +
                                 (if (release.notes.isBlank()) "" else "\n\n${release.notes}") +
@@ -498,6 +499,7 @@ class MainActivity : Activity() {
                 return true
             }
             override fun onPageStarted(v: WebView, url: String?, icon: android.graphics.Bitmap?) {
+                coverErrors.clear()
                 videoScriptInstalled = false
                 mainPageFailed = false
                 authPageFailed = false
@@ -522,6 +524,7 @@ class MainActivity : Activity() {
                 }
             }
             override fun onReceivedError(v: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (!request.isForMainFrame && v === browser) coverErrors.record(request.url, "WebView", error.errorCode)
                 if (request.isForMainFrame) {
                     mainPageFailed = true
                     // Chromium's default error page exposes full auth URLs, so keep it hidden.
@@ -539,6 +542,7 @@ class MainActivity : Activity() {
                 }
             }
             override fun onReceivedHttpError(v: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (!request.isForMainFrame && v === browser) coverErrors.record(request.url, "HTTP", response.statusCode)
                 if (request.isForMainFrame) { mainPageFailed = true; event("HTTP ${response.statusCode}: ${request.url.host}") }
             }
             override fun onReceivedSslError(v: WebView, ssl: SslErrorHandler, error: SslError) {
@@ -594,7 +598,36 @@ class MainActivity : Activity() {
         """.trimIndent(), null)
     }
     private fun diagnostics() {
-        val prefix = buildString {
+        val choices = arrayOf("Проверить обложки", "Проверить соединение", "Состояние плеера", "Устройство и обход", "Журнал событий")
+        AlertDialog.Builder(this).setTitle("Диагностика").setItems(choices) { _, index ->
+            when (index) {
+                0 -> checkCovers()
+                1 -> checkNetwork()
+                2 -> videoReport()
+                3 -> deviceReport()
+                4 -> showReport(events.joinToString("\n").ifBlank { "Пока нет событий." }, "Журнал событий")
+            }
+        }.setNegativeButton("Закрыть", null).show()
+    }
+
+    private fun checkCovers() {
+        val view = browser
+        if (view == null || mainPageFailed || !NavigationPolicy.isContentPage(view.url.orEmpty())) {
+            showReport("Откройте ленту или результаты поиска YouTube и повторите проверку.", "Обложки")
+            return
+        }
+        val page = pageStartedAt
+        view.evaluateJavascript(coverScript) { raw ->
+            if (view !== browser || page != pageStartedAt) {
+                showReport("Страница сменилась. Повторите проверку в открытом каталоге.", "Обложки")
+            } else {
+                showReport(CoverReport.format(raw, coverErrors.summary()), "Обложки")
+            }
+        }
+    }
+
+    private fun deviceReport() {
+        val report = buildString {
             append("MonjaroTube ${BuildConfig.VERSION_NAME}\nAndroid ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}\n")
             append("Устройство: ${Build.MANUFACTURER} ${Build.MODEL}\nABI: ${Build.SUPPORTED_ABIS.joinToString()}\n")
             val provider = try { WebView.getCurrentWebViewPackage() } catch (_: Throwable) { null }
@@ -611,8 +644,12 @@ class MainActivity : Activity() {
             } else append("Счётчики встроенного ByeDPI не применяются к этому режиму.\n")
             append("\nПроверка сети:\n$lastNetworkReport\n")
         }
+        showReport(report, "Устройство и обход")
+    }
+
+    private fun videoReport() {
         val view = browser
-        if (view == null) { showReport(prefix + "\nWebView ещё не запущен.\n" + events.joinToString("\n")); return }
+        if (view == null) { showReport("WebView ещё не запущен.", "Состояние плеера"); return }
         view.evaluateJavascript("""
             JSON.stringify({video:[...document.querySelectorAll('video')].map(v=>({paused:v.paused,time:v.currentTime,
             duration:Number.isFinite(v.duration)?v.duration:null,readyState:v.readyState,networkState:v.networkState,
@@ -620,7 +657,7 @@ class MainActivity : Activity() {
             buffered:[...Array(v.buffered.length)].map((_,i)=>[v.buffered.start(i),v.buffered.end(i)])})),events:window.__mtProbe?.events||[]})
         """.trimIndent()) { raw ->
             val result = try { JSONTokener(raw).nextValue().toString() } catch (_: Exception) { raw }
-            showReport(prefix + "\nВидео DOM:\n" + result + "\n\nЖурнал:\n" + events.joinToString("\n"))
+            showReport(result, "Состояние плеера")
         }
     }
     private fun modeName(value: Int) = when (value) {
@@ -654,7 +691,7 @@ class MainActivity : Activity() {
                 if (token == generation && !isFinishing && !isDestroyed) {
                     lastNetworkReport = report
                     event(report)
-                    showReport(report)
+                    showReport(report, "Проверка соединения")
                 }
             }
         }, "NetworkDiagnostics").start()

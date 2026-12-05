@@ -12,6 +12,14 @@ class UpdatePolicyTest {
         }
     }
 
+    @Test fun betaCanUpgradeToItsStableRelease() {
+        val stable = UpdatePolicy.version("1.0.1")!!
+        assertTrue(UpdatePolicy.isNewerStable(stable, "1.0.1-beta.1"))
+        assertFalse(UpdatePolicy.isNewerStable(UpdatePolicy.version("1.0.0")!!, "1.0.1-beta.1"))
+        assertFalse(UpdatePolicy.isNewerStable(stable, "1.0.1"))
+        assertTrue(UpdatePolicy.isNewerStable(stable, "1.0.0"))
+    }
+
     @Test fun downloadCannotEscapeTheRepositoryReleaseOrUseAnUnexpectedScheme() {
         val version = UpdatePolicy.version("1.0.1")!!
         val valid = UpdatePolicy.downloadUrl(version)

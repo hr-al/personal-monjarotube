@@ -23,7 +23,7 @@ class UpgradeStateTest {
     @Test fun seedLegacyState() {
         emulatorOnly()
         assumeTrue(InstrumentationRegistry.getArguments().getString("upgradeStep") == "seed")
-        assertEquals(11L, context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode)
+        assertEquals(InstrumentationRegistry.getArguments().getString("sourceCode", "11").toLong(), context.packageManager.getPackageInfo(context.packageName, 0).longVersionCode)
         context.getSharedPreferences("dpi", 0).edit()
             .putBoolean("automaticLaunch", true).putInt("profileSchema", 1)
             .putInt("mode", 0).putInt("profile", 7).putInt("accountVariant", 2)
@@ -45,8 +45,8 @@ class UpgradeStateTest {
         emulatorOnly()
         assumeTrue(InstrumentationRegistry.getArguments().getString("upgradeStep") == "verify")
         val info = context.packageManager.getPackageInfo(context.packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
-        assertEquals(12L, info.longVersionCode)
-        assertEquals("1.0.0", info.versionName)
+        assertEquals(InstrumentationRegistry.getArguments().getString("targetCode", "12").toLong(), info.longVersionCode)
+        assertEquals(InstrumentationRegistry.getArguments().getString("targetName", "1.0.0"), info.versionName)
         assertEquals(0, context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE)
         val certificate = info.signingInfo!!.apkContentsSigners.single().toByteArray()
         val digest = MessageDigest.getInstance("SHA-256").digest(certificate).joinToString("") { "%02x".format(it) }

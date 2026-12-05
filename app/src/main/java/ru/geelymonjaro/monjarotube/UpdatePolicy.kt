@@ -18,6 +18,12 @@ internal object UpdatePolicy {
         return Version(match.groupValues[1].toInt(), match.groupValues[2].toInt(), match.groupValues[3].toInt())
     }
 
+    fun isNewerStable(candidate: Version, installedName: String): Boolean {
+        val base = installedName.substringBefore("-beta.")
+        val installed = version(base) ?: return false
+        return candidate > installed || (candidate == installed && base != installedName)
+    }
+
     fun apkName(version: Version) = "MonjaroTube-$version.apk"
     fun releaseUrl(version: Version) = "$REPOSITORY_URL/releases/tag/v$version"
     fun downloadUrl(version: Version) = "$REPOSITORY_URL/releases/download/v$version/${apkName(version)}"

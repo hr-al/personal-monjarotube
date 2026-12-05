@@ -114,7 +114,7 @@ internal class TubeUi(private val activity: Activity) {
         val body = vertical().apply { setPadding(dp(24), dp(8), dp(24), dp(28)) }
         scroll.addView(body)
         panel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        val footer = text("MonjaroTube  ${BuildConfig.VERSION_NAME.substringBefore('-')}", 12, muted).apply { setPadding(dp(24), dp(12), dp(24), dp(20)) }
+        val footer = text("MonjaroTube  ${BuildConfig.VERSION_NAME}", 12, muted).apply { setPadding(dp(24), dp(12), dp(24), dp(20)) }
         panel.addView(footer)
         var tab = selectedTab
         fun draw() {
