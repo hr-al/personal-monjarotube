@@ -627,13 +627,59 @@ class MainActivity : Activity() {
             return
         }
         val page = pageStartedAt
-        view.evaluateJavascript(coverScript) { raw ->
-            if (view !== browser || page != pageStartedAt) {
+        val url = view.url
+        view.evaluateJavascript("$coverScript(false)") { raw ->
+            if (view !== browser || page != pageStartedAt || url != view.url) {
                 showReport("Страница сменилась. Повторите проверку в открытом каталоге.", "Обложки")
             } else {
-                showReport(CoverReport.format(raw, view.progress, coverErrors.summary()), "Обложки")
+                showReport(CoverReport.format(raw, view.progress, coverErrors.summary()), "Обложки",
+                    retryCovers = { retryCovers(view, page, url) })
             }
         }
+    }
+
+
+    private fun retryCovers(view: WebView, page: Long, url: String?) {
+        fun samePage() = view === browser && page == pageStartedAt && url == view.url && !mainPageFailed
+        if (!samePage()) {
+            showReport("Страница сменилась. Повторите проверку в открытом каталоге.", "Обложки")
+            return
+        }
+
+        val waiting = AlertDialog.Builder(this).setTitle("Обложки")
+            .setMessage("Повторяем загрузку обложек на экране…")
+            .setCancelable(false).show()
+        val deadline = SystemClock.elapsedRealtime() + 13_000
+
+        fun showResult(message: String) {
+            waiting.dismiss()
+            showReport(message, "Обложки")
+        }
+
+        fun readResult(script: String) {
+            view.evaluateJavascript(script) { raw ->
+                if (isFinishing || isDestroyed) return@evaluateJavascript
+                if (!samePage()) {
+                    showResult("Страница сменилась во время повтора.")
+                    return@evaluateJavascript
+                }
+                val result = runCatching { org.json.JSONObject(raw.orEmpty()) }.getOrNull()
+                val requested = result?.optInt("requested") ?: 0
+                when {
+                    result == null -> showResult("Не удалось проверить повтор. Откройте каталог YouTube и попробуйте ещё раз.")
+                    requested == 0 -> showResult("На экране нет обложек, доступных для повтора.")
+                    result.optBoolean("finished") || SystemClock.elapsedRealtime() >= deadline -> {
+                        val loaded = result.optInt("loaded").coerceIn(0, requested)
+                        showResult("После повтора загрузилось $loaded из $requested обложек.")
+                    }
+                    else -> handler.postDelayed({
+                        if (!isFinishing && !isDestroyed) readResult("window.__mtubeCoverRetry")
+                    }, 500)
+                }
+            }
+        }
+
+        readResult("$coverScript(true)")
     }
 
     private fun deviceReport() {
@@ -729,14 +775,17 @@ class MainActivity : Activity() {
         dialog.show()
     }
     private fun hasPlayServices(): Boolean = try { packageManager.getPackageInfo("com.google.android.gms", 0); true } catch (_: Exception) { false }
-    private fun showReport(report: String, title: String = "Диагностика") {
+    private fun showReport(report: String, title: String = "Диагностика", retryCovers: (() -> Unit)? = null) {
         if (isFinishing || isDestroyed) return
         val text = TextView(this).apply { this.text = report; textSize = 14f; setTextIsSelectable(true); setPadding(dp(16), dp(12), dp(16), dp(12)) }
-        AlertDialog.Builder(this).setTitle(title).setView(ScrollView(this).apply { addView(text) })
+        val dialog = AlertDialog.Builder(this).setTitle(title).setView(ScrollView(this).apply { addView(text) })
             .setPositiveButton("Закрыть", null).setNeutralButton("Копировать") { _, _ ->
                 (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(appName, report))
-            }.show()
+            }
+        if (retryCovers != null) dialog.setNegativeButton("Повторить загрузку обложек") { _, _ -> retryCovers() }
+        dialog.show()
     }
+
     @Deprecated("Android 11 prototype back handling")
     override fun onBackPressed() { if (fullscreen != null) hideFullscreen() else if (browser?.canGoBack() == true) browser?.goBack() else super.onBackPressed() }
     override fun onPause() {

@@ -12,15 +12,13 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 class CoverDiagnosticsTest {
-    @Test fun snapshotCountsCardsWithAndWithoutImagesWithoutReloading() {
+    @Test fun snapshotIsReadOnlyAndManualRetryCountsRecoveredCovers() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val script = context.assets.open("cover-diagnostics.js").bufferedReader().use { it.readText() }
         val pageReady = CountDownLatch(1)
-        val finished = CountDownLatch(1)
         lateinit var view: WebView
-        var rows = ""
-        val requested = java.util.concurrent.atomic.AtomicInteger()
+        val requested = java.util.concurrent.CopyOnWriteArrayList<Uri>()
         val png = ByteArrayOutputStream().use { out ->
             Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, out)
             out.toByteArray()
@@ -31,8 +29,9 @@ class CoverDiagnosticsTest {
             view.settings.javaScriptEnabled = true
             view.webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(v: WebView, r: WebResourceRequest): WebResourceResponse {
-                    requested.incrementAndGet()
-                    val ok = r.url.path == "/vi/example/ok.jpg"
+                    requested.add(r.url)
+                    val ok = r.url.path == "/vi/example/ok.jpg" ||
+                        r.url.path == "/vi/first_id001/hqdefault.jpg"
                     return WebResourceResponse("image/png", null, if (ok) 200 else 404, if (ok) "OK" else "Missing",
                         emptyMap(), (if (ok) png else byteArrayOf()).inputStream())
                 }
@@ -44,7 +43,8 @@ class CoverDiagnosticsTest {
                     ytm-video-with-context-renderer { display:block }
                 </style>
                 <img src="https://i.ytimg.com/vi/example/ok.jpg?private=value">
-                <img src="https://i.ytimg.com/vi/example/missing.jpg">
+                <img id="recover" src="https://i.ytimg.com/vi/first_id001/hq720.jpg?private=value">
+                <img id="fail" src="https://i.ytimg.com/vi/other_id002/hq720.jpg">
                 <ytm-thumbnail-cover><img data-src="https://i.ytimg.com/vi/example/lazy.jpg"></ytm-thumbnail-cover>
                 <ytm-video-with-context-renderer>
                     <a href="/watch?v=one"><yt-thumbnail-view-model class="slot"><div class="ytThumbnailViewModelImage"></div></yt-thumbnail-view-model></a>
@@ -55,21 +55,48 @@ class CoverDiagnosticsTest {
                 <yt-thumbnail-view-model class="slot"><a class="thumbnail-link" href="/watch?v=four"></a></yt-thumbnail-view-model>
                 <a href="/watch?v=text">Standalone text link</a>
                 <img src="https://other.test/avatar.jpg">
-                <img style="position:absolute;top:5000px" src="https://i.ytimg.com/vi/example/offscreen.jpg">"""
+                <img style="position:absolute;top:5000px" src="https://i.ytimg.com/vi/extra_id003/offscreen.jpg">"""
             view.loadDataWithBaseURL("https://m.youtube.com/", html, "text/html", "UTF-8", null)
         }
+        fun evaluate(js: String): JSONObject {
+            val finished = CountDownLatch(1)
+            var raw = ""
+            instrumentation.runOnMainSync { view.evaluateJavascript(js) { raw = it; finished.countDown() } }
+            assertTrue(finished.await(5, TimeUnit.SECONDS))
+            return JSONObject(raw)
+        }
+
         try {
             assertTrue(pageReady.await(15, TimeUnit.SECONDS))
-            val before = requested.get()
-            instrumentation.runOnMainSync { view.evaluateJavascript(script) { rows = it; finished.countDown() } }
-            assertTrue(finished.await(10, TimeUnit.SECONDS))
-            val snapshot = JSONObject(rows)
+            val before = requested.size
+            val snapshot = evaluate("$script(false)")
+            val rows = snapshot.toString()
             assertEquals("complete", snapshot.getString("readyState"))
             val covers = snapshot.getJSONArray("covers")
-            assertEquals(rows, 7, covers.length())
-            assertEquals(listOf("loaded", "failed", "deferred", "empty", "empty", "empty", "empty"),
+            assertEquals(rows, 8, covers.length())
+            assertEquals(listOf("loaded", "failed", "failed", "deferred", "empty", "empty", "empty", "empty"),
                 (0 until covers.length()).map { covers.getJSONArray(it).getString(0) })
-            assertEquals(before, requested.get())
+            assertEquals(before, requested.size)
+            val initial = evaluate("$script(true)")
+            assertEquals(2, initial.getInt("requested"))
+            val deadline = android.os.SystemClock.elapsedRealtime() + 12_000
+            var retry = initial
+            while (!retry.getBoolean("finished") && android.os.SystemClock.elapsedRealtime() < deadline) {
+                Thread.sleep(100)
+                retry = evaluate("window.__mtubeCoverRetry")
+            }
+            assertTrue(retry.toString(), retry.getBoolean("finished"))
+            assertEquals(1, retry.getInt("loaded"))
+            val actual = evaluate("""({
+                recovered: document.getElementById('recover').naturalWidth > 0,
+                failedUrl: document.getElementById('fail').getAttribute('src')
+            })""")
+            assertTrue(actual.getBoolean("recovered"))
+            assertEquals("https://i.ytimg.com/vi/other_id002/hq720.jpg", actual.getString("failedUrl"))
+            val newRequests = requested.drop(before)
+            assertEquals(setOf("/vi/first_id001/hqdefault.jpg", "/vi/other_id002/hqdefault.jpg"),
+                newRequests.map { it.path }.toSet())
+            assertTrue(newRequests.all { it.host == "i.ytimg.com" && it.queryParameterNames == setOf("mt_retry") })
             val errors = CoverErrors()
             errors.record(Uri.parse("https://i.ytimg.com/vi/private-id/missing?token=private"), "HTTP", 404)
             errors.record(Uri.parse("https://accounts.google.com/private"), "HTTP", 403)

@@ -1,4 +1,4 @@
-(() => {
+((retry) => {
     if (location.protocol !== 'https:' ||
         !['m.youtube.com', 'www.youtube.com', 'youtube.com', 'music.youtube.com'].includes(location.hostname)) return null;
 
@@ -19,6 +19,7 @@
     const right = left + (viewport ? viewport.width : innerWidth);
     const bottom = top + (viewport ? viewport.height : innerHeight);
     const rows = new Map();
+    const retryTargets = new Map();
     const stateOrder = ['empty', 'deferred', 'failed', 'pending', 'loaded'];
 
     function coverHost(src) {
@@ -84,6 +85,14 @@
         if (!rect && !wrapperRect) continue;
 
         const key = coverKey(img);
+        // Retry public still images only, through the original image host.
+        if (retry && rect && host && img.naturalWidth === 0 && !img.closest('picture') && !retryTargets.has(key)) {
+            const url = new URL(source, document.baseURI);
+            const match = /^\/(?:vi|vi_webp|an_webp)\/([A-Za-z0-9_-]{11})\//.exec(url.pathname);
+            if (match && !url.username && !url.password && !url.port) {
+                retryTargets.set(key, { img, source, fallback: url.origin + '/vi/' + match[1] + '/hqdefault.jpg' });
+            }
+        }
         if (!source || source.startsWith('data:')) {
             if (deferredHost || img.getAttribute('srcset')) record(key, wrapperRect || rect, 'deferred', deferredHost);
         } else if (!img.complete) {
@@ -100,10 +109,67 @@
         const rect = visibleRect(link);
         if (rect && rect.width >= 64 && rect.height >= 40) record(coverKey(link), rect, 'empty');
     }
+
+    if (retry) {
+        const pageUrl = location.href;
+        const now = Date.now();
+        const jobs = Array.from(retryTargets.entries())
+            .filter(([key]) => rows.get(key).status !== 'loaded')
+            .slice(0, 8);
+        const batch = { requested: jobs.length, loaded: 0, finished: false };
+        window.__mtubeCoverRetry = batch;
+
+        const attempts = jobs.map(([, { img, source, fallback }]) => new Promise(resolve => {
+            const src = img.getAttribute('src');
+            const srcset = img.getAttribute('srcset');
+            const replacement = fallback + '?mt_retry=' + now;
+            const probe = new Image();
+            let applied = false;
+            const timeout = setTimeout(finish, 10000);
+
+            function loaded() {
+                if (img.currentSrc === replacement && img.naturalWidth > 0) {
+                    if (location.href === pageUrl && img.isConnected) batch.loaded++;
+                    finish();
+                }
+            }
+
+            function finish() {
+                clearTimeout(timeout);
+                probe.onload = probe.onerror = null;
+                if (applied) {
+                    img.removeEventListener('load', loaded);
+                    img.removeEventListener('error', finish);
+                }
+                resolve();
+            }
+
+            probe.referrerPolicy = 'no-referrer';
+            probe.onerror = finish;
+            probe.onload = () => {
+                if (location.href !== pageUrl || !img.isConnected || !visibleRect(img) ||
+                    img.getAttribute('src') !== src || img.getAttribute('srcset') !== srcset ||
+                    (img.currentSrc || src) !== source || img.naturalWidth > 0) {
+                    finish();
+                    return;
+                }
+                applied = true;
+                img.addEventListener('load', loaded);
+                img.addEventListener('error', finish);
+                img.removeAttribute('srcset');
+                img.src = replacement;
+            };
+            probe.src = replacement;
+        }));
+
+        Promise.all(attempts).then(() => { batch.finished = true; });
+        return batch;
+    }
+
     return {
         readyState: document.readyState,
         covers: Array.from(rows.values())
             .sort((a, b) => a.top - b.top || a.left - b.left)
             .map(row => [row.status, row.host])
     };
-})()
+})
