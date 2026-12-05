@@ -38,7 +38,7 @@ class CoverDiagnosticsTest {
                 }
                 override fun onPageFinished(v: WebView, url: String?) { pageReady.countDown() }
             }
-            val html = """<meta name="viewport" content="width=device-width"><style>img{width:80px;height:44px}</style>
+            val html = """<meta name="viewport" content="width=device-width"><link rel="icon" href="data:,"><style>img{width:80px;height:44px}</style>
                 <img src="https://i.ytimg.com/vi/example/ok.jpg?private=value">
                 <img src="https://i.ytimg.com/vi/example/missing.jpg">
                 <ytm-thumbnail-cover><img data-src="https://i.ytimg.com/vi/example/lazy.jpg"></ytm-thumbnail-cover>

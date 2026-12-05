@@ -12,12 +12,16 @@ class UpdatePolicyTest {
         }
     }
 
-    @Test fun betaCanUpgradeToItsStableRelease() {
-        val stable = UpdatePolicy.version("1.0.1")!!
-        assertTrue(UpdatePolicy.isNewerStable(stable, "1.0.1-beta.1"))
-        assertFalse(UpdatePolicy.isNewerStable(UpdatePolicy.version("1.0.0")!!, "1.0.1-beta.1"))
-        assertFalse(UpdatePolicy.isNewerStable(stable, "1.0.1"))
-        assertTrue(UpdatePolicy.isNewerStable(stable, "1.0.0"))
+    @Test fun betaNumbersSortNumericallyAndStableWinsForTheSameBaseVersion() {
+        val beta2 = UpdatePolicy.version("v1.0.1-beta.2", allowBeta = true)!!
+        val beta10 = UpdatePolicy.version("1.0.1-beta.10", allowBeta = true)!!
+        assertEquals("1.0.1-beta.2", beta2.toString())
+        assertTrue(UpdatePolicy.version("1.0.0")!! < beta2)
+        assertTrue(beta2 < beta10)
+        assertTrue(beta10 < UpdatePolicy.version("1.0.1")!!)
+        assertTrue(UpdatePolicy.version("1.0.1")!! < UpdatePolicy.version("1.0.2-beta.1", allowBeta = true)!!)
+        assertNull(UpdatePolicy.version("1.0.1-beta.02", allowBeta = true))
+        assertNull(UpdatePolicy.version("1.0.1-beta.0", allowBeta = true))
     }
 
     @Test fun downloadCannotEscapeTheRepositoryReleaseOrUseAnUnexpectedScheme() {

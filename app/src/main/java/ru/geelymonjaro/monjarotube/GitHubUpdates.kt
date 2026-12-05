@@ -1,5 +1,7 @@
 package ru.geelymonjaro.monjarotube
 
+import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.net.Proxy
@@ -17,8 +19,23 @@ internal class GitHubUpdates {
 
     fun cancel() { cancelled = true; active.getAndSet(null)?.disconnect() }
 
-    fun latest(): Release {
-        val connection = URL(UpdatePolicy.API_URL).openConnection(Proxy.NO_PROXY) as HttpsURLConnection
+    fun latest(includeBeta: Boolean): Release {
+        if (!includeBeta) return parse(fetch("${UpdatePolicy.RELEASES_API}/latest").body)
+        var page = 1
+        var best: Release? = null
+        do {
+            val response = fetch("${UpdatePolicy.RELEASES_API}?per_page=20&page=$page")
+            val candidate = bestInPage(response.body)
+            if (candidate != null && (best == null || candidate.version > best.version)) best = candidate
+            page++
+        } while (response.hasNext)
+        return best ?: throw NoRelease()
+    }
+
+    private data class Page(val body: String, val hasNext: Boolean)
+
+    private fun fetch(url: String): Page {
+        val connection = URL(url).openConnection(Proxy.NO_PROXY) as HttpsURLConnection
         check(active.compareAndSet(null, connection))
         try {
             check(!cancelled)
@@ -47,20 +64,34 @@ internal class GitHubUpdates {
                 }
                 output.toString("UTF-8")
             }
-            return parse(data)
+            // Use the relation as a signal. Every request URL is built locally.
+            val hasNext = connection.getHeaderField("Link").orEmpty().contains("rel=\"next\"")
+            return Page(data, hasNext)
         } finally { active.compareAndSet(connection, null); connection.disconnect() }
     }
 
     companion object {
-        internal fun parse(json: String): Release {
-            val root = JSONObject(json)
-            require(!root.getBoolean("draft") && !root.getBoolean("prerelease"))
-            val version = requireNotNull(UpdatePolicy.version(root.getString("tag_name")))
+        internal fun bestInPage(json: String): Release? {
+            val releases = JSONArray(json)
+            return (0 until releases.length()).mapNotNull { index ->
+                try { parseRelease(releases.getJSONObject(index), allowBeta = true) }
+                catch (_: JSONException) { null }
+                catch (_: IllegalArgumentException) { null }
+            }.maxByOrNull { it.version }
+        }
+
+        internal fun parse(json: String): Release = parseRelease(JSONObject(json), allowBeta = false)
+
+        private fun parseRelease(root: JSONObject, allowBeta: Boolean): Release {
+            require(!root.getBoolean("draft"))
+            val version = requireNotNull(UpdatePolicy.version(root.getString("tag_name"), allowBeta))
+            require(root.getBoolean("prerelease") == (version.beta != null))
             require(root.getString("tag_name") == "v$version")
             require(root.getString("html_url") == UpdatePolicy.releaseUrl(version))
             val assets = root.getJSONArray("assets")
             val matches = (0 until assets.length()).map { assets.getJSONObject(it) }
                 .filter { it.optString("name") == UpdatePolicy.apkName(version) }
+            require(matches.size == 1)
             val asset = matches.single()
             require(asset.getString("state") == "uploaded")
             require(asset.getLong("size") in 1..104857600L)

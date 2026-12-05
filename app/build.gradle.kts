@@ -7,8 +7,8 @@ android {
         applicationId = "ru.geelymonjaro.monjarotube"
         minSdk = 30
         targetSdk = 30
-        versionCode = 13
-        versionName = "1.0.1-beta.1"
+        versionCode = 14
+        versionName = "1.0.1-beta.2"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

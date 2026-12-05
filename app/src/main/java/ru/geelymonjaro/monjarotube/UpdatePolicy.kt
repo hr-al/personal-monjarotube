@@ -2,26 +2,27 @@ package ru.geelymonjaro.monjarotube
 
 import java.net.URI
 
-/** Public release metadata may only link back to this project's stable releases. */
+/** Public release metadata may only link back to this project's releases. */
 internal object UpdatePolicy {
     const val REPOSITORY = "hr-al/personal-monjarotube"
     const val REPOSITORY_URL = "https://github.com/$REPOSITORY"
-    const val API_URL = "https://api.github.com/repos/$REPOSITORY/releases/latest"
+    const val RELEASES_API = "https://api.github.com/repos/$REPOSITORY/releases"
+    const val BETA_PREFERENCE = "receiveBetaUpdates"
 
-    data class Version(val major: Int, val minor: Int, val patch: Int) : Comparable<Version> {
-        override fun compareTo(other: Version): Int = compareValuesBy(this, other, Version::major, Version::minor, Version::patch)
-        override fun toString() = "$major.$minor.$patch"
+    data class Version(val major: Int, val minor: Int, val patch: Int, val beta: Int? = null) : Comparable<Version> {
+        override fun compareTo(other: Version): Int =
+            compareValuesBy(this, other, Version::major, Version::minor, Version::patch, { it.beta ?: Int.MAX_VALUE })
+
+        override fun toString(): String = "$major.$minor.$patch" + (beta?.let { "-beta.$it" } ?: "")
     }
 
-    fun version(value: String): Version? {
-        val match = Regex("v?(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})").matchEntire(value) ?: return null
-        return Version(match.groupValues[1].toInt(), match.groupValues[2].toInt(), match.groupValues[3].toInt())
-    }
+    private val versionPattern = Regex("""v?(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]{0,5})(?:-beta\.([1-9][0-9]{0,5}))?""")
 
-    fun isNewerStable(candidate: Version, installedName: String): Boolean {
-        val base = installedName.substringBefore("-beta.")
-        val installed = version(base) ?: return false
-        return candidate > installed || (candidate == installed && base != installedName)
+    fun version(value: String, allowBeta: Boolean = false): Version? {
+        val match = versionPattern.matchEntire(value) ?: return null
+        val beta = match.groups[4]?.value?.toInt()
+        if (beta != null && !allowBeta) return null
+        return Version(match.groupValues[1].toInt(), match.groupValues[2].toInt(), match.groupValues[3].toInt(), beta)
     }
 
     fun apkName(version: Version) = "MonjaroTube-$version.apk"

@@ -168,6 +168,11 @@ class MainActivity : Activity() {
                 else -> {
                     ui.section(body, "MonjaroTube ${BuildConfig.VERSION_NAME}")
                     val updates = ui.card(body)
+                    ui.toggle(updates, "Получать бета-версии", "Показывать тестовые выпуски при проверке обновлений",
+                        preferences.getBoolean(UpdatePolicy.BETA_PREFERENCE, false)) {
+                        preferences.edit().putBoolean(UpdatePolicy.BETA_PREFERENCE, it).apply()
+                    }
+                    ui.divider(updates)
                     ui.item(updates, "reload", "Проверить обновления", "Новая версия из GitHub Releases") { checkUpdates() }
                     ui.divider(updates)
                     ui.item(updates, "link", "Проект на GitHub", "Исходники, выпуски и обратная связь") { openProjectUrl(UpdatePolicy.REPOSITORY_URL) }
@@ -319,22 +324,25 @@ class MainActivity : Activity() {
     private fun checkUpdates() {
         if (updateClient != null) return
         ui.closeSettings()
+        val includeBeta = preferences.getBoolean(UpdatePolicy.BETA_PREFERENCE, false)
         val client = GitHubUpdates()
         updateClient = client
         updateDialog = AlertDialog.Builder(this).setTitle("Проверка обновлений")
-            .setMessage("Ищем стабильную версию на GitHub…")
+            .setMessage(if (includeBeta) "Ищем стабильные и бета-версии на GitHub…" else "Ищем стабильную версию на GitHub…")
             .setNegativeButton("Отмена") { _, _ -> cancelUpdateCheck() }
             .setOnCancelListener { cancelUpdateCheck() }.show()
         Thread({
-            val result = runCatching { client.latest() }
+            val result = runCatching { client.latest(includeBeta) }
             runOnUiThread {
                 if (isDestroyed || updateClient !== client) return@runOnUiThread
                 updateClient = null
                 updateDialog?.dismiss()
                 val dialog = AlertDialog.Builder(this)
                 result.fold(onSuccess = { release ->
-                    if (UpdatePolicy.isNewerStable(release.version, BuildConfig.VERSION_NAME)) {
-                        dialog.setTitle("Доступна версия ${release.version}")
+                    val installed = requireNotNull(UpdatePolicy.version(BuildConfig.VERSION_NAME, allowBeta = true))
+                    if (release.version > installed) {
+                        val kind = if (release.version.beta == null) "версия" else "бета-версия"
+                        dialog.setTitle("Доступна $kind ${release.version}")
                             .setMessage("Установлена версия ${BuildConfig.VERSION_NAME}." +
                                 (if (release.notes.isBlank()) "" else "\n\n${release.notes}") +
                                 "\n\nAPK откроется в браузере. Установите его поверх приложения, без удаления: это сохранит вход и настройки.")
@@ -342,11 +350,12 @@ class MainActivity : Activity() {
                             .setNeutralButton("О выпуске") { _, _ -> openProjectUrl(UpdatePolicy.releaseUrl(release.version)) }
                     } else {
                         dialog.setTitle("Обновление не требуется")
-                            .setMessage("Установлена версия ${BuildConfig.VERSION_NAME}. Более новой стабильной версии на GitHub нет.")
+                            .setMessage("Установлена версия ${BuildConfig.VERSION_NAME}. " +
+                                if (includeBeta) "Более новой версии на GitHub нет." else "Более новой стабильной версии на GitHub нет.")
                     }
                 }, onFailure = { error ->
                     dialog.setTitle("Не удалось проверить обновления").setMessage(when (error) {
-                        is GitHubUpdates.NoRelease -> "GitHub пока не вернул стабильный выпуск. Попробуйте позже или откройте страницу проекта."
+                        is GitHubUpdates.NoRelease -> "GitHub пока не вернул выпуски для выбранных настроек. Попробуйте позже или откройте страницу проекта."
                         is GitHubUpdates.RateLimited -> "GitHub временно ограничил число запросов. Попробуйте позже или откройте страницу проекта."
                         else -> "Проверьте доступ к Интернету и повторите позже. Для проверки обновлений нужен доступ к GitHub; просмотр YouTube продолжает работать независимо."
                     }).setPositiveButton("Открыть GitHub") { _, _ -> openProjectUrl(UpdatePolicy.REPOSITORY_URL) }

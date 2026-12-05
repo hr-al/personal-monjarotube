@@ -6,11 +6,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GitHubUpdatesTest {
-    private fun fixture(): JSONObject = JSONObject().put("draft", false).put("prerelease", false)
-        .put("tag_name", "v1.0.1").put("html_url", UpdatePolicy.releaseUrl(UpdatePolicy.version("1.0.1")!!))
-        .put("body", "Release notes").put("assets", JSONArray().put(JSONObject()
-            .put("name", "MonjaroTube-1.0.1.apk").put("state", "uploaded").put("size", 12345)
-            .put("browser_download_url", UpdatePolicy.downloadUrl(UpdatePolicy.version("1.0.1")!!))))
+    private fun fixture(name: String = "1.0.1"): JSONObject {
+        val version = requireNotNull(UpdatePolicy.version(name, allowBeta = true))
+        return JSONObject().put("draft", false).put("prerelease", version.beta != null)
+            .put("tag_name", "v$version").put("html_url", UpdatePolicy.releaseUrl(version))
+            .put("body", "Release notes").put("assets", JSONArray().put(JSONObject()
+                .put("name", UpdatePolicy.apkName(version)).put("state", "uploaded").put("size", 12345)
+                .put("browser_download_url", UpdatePolicy.downloadUrl(version))))
+    }
 
     private fun rejected(root: JSONObject) {
         assertTrue(runCatching { GitHubUpdates.parse(root.toString()) }.isFailure)
@@ -20,6 +23,25 @@ class GitHubUpdatesTest {
         val release = GitHubUpdates.parse(fixture().toString())
         assertEquals("1.0.1", release.version.toString())
         assertEquals("Release notes", release.notes)
+    }
+
+    @Test fun optInSelectsNewestEligibleReleaseInAnyOrder() {
+        val beta = fixture("1.0.2-beta.10")
+        val candidates = JSONArray()
+            .put(fixture("1.0.2-beta.2"))
+            .put(fixture("1.0.1"))
+            .put(fixture("9.0.0-beta.1").put("draft", true))
+            .put(fixture("8.0.0-beta.1").put("assets", JSONArray()))
+            .put(fixture("7.0.0-beta.1").put("prerelease", false))
+            .put(fixture("6.0.0").put("prerelease", true))
+            .put(fixture("5.0.0-beta.1").apply {
+                getJSONArray("assets").getJSONObject(0).put("browser_download_url", "https://evil.test/update.apk")
+            })
+            .put(beta)
+        rejected(beta)
+        assertEquals("1.0.2-beta.10", GitHubUpdates.bestInPage(candidates.toString())?.version.toString())
+        candidates.put(fixture("1.0.2"))
+        assertEquals("1.0.2", GitHubUpdates.bestInPage(candidates.toString())?.version.toString())
     }
 
     @Test fun rejectsDraftPreviewMissingApkOrUntrustedLinks() {
