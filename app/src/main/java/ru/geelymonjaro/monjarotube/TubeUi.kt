@@ -39,6 +39,7 @@ internal class TubeUi(private val activity: Activity) {
     private val messageBody = text("Запускаем встроенный обход…", 14, muted)
     private val retry = action("Повторить подключение") {}
     private val messageSpinner = ProgressBar(activity).apply { indeterminateTintList = ColorStateList.valueOf(red) }
+    private val appName = activity.getString(R.string.app_name)
     private var sheet: Dialog? = null
 
     init {
@@ -64,7 +65,7 @@ internal class TubeUi(private val activity: Activity) {
             toolbar.addView(icon("home", "Главная YouTube", home))
             toolbar.addView(icon("reload", "Обновить страницу", reload))
         }
-        toolbar.addView(icon("settings", "Настройки MonjaroTube", settings))
+        toolbar.addView(icon("settings", "Настройки $appName", settings))
     }
 
     fun connecting(retryAction: () -> Unit, title: String = "Подключаем YouTube", description: String = "Соединение настроится автоматически") {
@@ -104,7 +105,7 @@ internal class TubeUi(private val activity: Activity) {
         val heading = horizontal().apply { setPadding(dp(24), dp(18), dp(12), dp(12)) }
         val titles = vertical()
         titles.addView(text("Настройки", 26, white, true))
-        titles.addView(text("MonjaroTube", 13, muted), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+        titles.addView(text(appName, 13, muted), LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
         heading.addView(titles, LinearLayout.LayoutParams(0, -2, 1f))
         heading.addView(icon("close", "Закрыть настройки") { dialog.dismiss() })
         panel.addView(heading)
@@ -114,7 +115,7 @@ internal class TubeUi(private val activity: Activity) {
         val body = vertical().apply { setPadding(dp(24), dp(8), dp(24), dp(28)) }
         scroll.addView(body)
         panel.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        val footer = text("MonjaroTube  ${BuildConfig.VERSION_NAME}", 12, muted).apply { setPadding(dp(24), dp(12), dp(24), dp(20)) }
+        val footer = text("$appName  ${BuildConfig.VERSION_NAME}", 12, muted).apply { setPadding(dp(24), dp(12), dp(24), dp(20)) }
         panel.addView(footer)
         var tab = selectedTab
         fun draw() {

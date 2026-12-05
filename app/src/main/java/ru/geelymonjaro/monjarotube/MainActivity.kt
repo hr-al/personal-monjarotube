@@ -114,6 +114,7 @@ class MainActivity : Activity() {
         handler.post(statsPoll)
         switchRoute()
     }
+    private val appName get() = getString(R.string.app_name)
     private fun dp(value: Int) = ui.dp(value)
     private fun updateKeepScreenOn() {
         if (preferences.getBoolean("keepScreenOn", true)) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -166,7 +167,7 @@ class MainActivity : Activity() {
                     ui.item(links, "reload", "Обновить страницу", "Повторить загрузку") { ui.closeSettings(); reloadPage() }
                 }
                 else -> {
-                    ui.section(body, "MonjaroTube ${BuildConfig.VERSION_NAME}")
+                    ui.section(body, "$appName ${BuildConfig.VERSION_NAME}")
                     val updates = ui.card(body)
                     ui.toggle(updates, "Получать бета-версии", "Показывать тестовые выпуски при проверке обновлений",
                         preferences.getBoolean(UpdatePolicy.BETA_PREFERENCE, false)) {
@@ -296,14 +297,14 @@ class MainActivity : Activity() {
     }
     private fun accountHelp(externalUrl: String = "https://m.youtube.com/") {
         AlertDialog.Builder(this).setTitle("Вход в YouTube")
-            .setMessage("Google может ограничивать вход во встроенном браузере. Откройте YouTube во внешнем браузере, если появится сообщение об ограничении. Вход в браузере сам по себе не переносит аккаунт в MonjaroTube. Встроенный обход действует только внутри приложения.")
+            .setMessage("Google может ограничивать вход во встроенном браузере. Откройте YouTube во внешнем браузере, если появится сообщение об ограничении. Вход в браузере сам по себе не переносит аккаунт в $appName. Встроенный обход действует только внутри приложения.")
             .setPositiveButton("Открыть браузер") { _, _ ->
                 try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(externalUrl)).addCategory(Intent.CATEGORY_BROWSABLE)) }
                 catch (_: ActivityNotFoundException) { Toast.makeText(this, "На устройстве нет подходящего браузера", Toast.LENGTH_LONG).show() }
             }.setNegativeButton("Закрыть", null).show()
     }
     private fun showAbout() {
-        showReport("MonjaroTube ${BuildConfig.VERSION_NAME}\n\nYouTube в системном WebView. Android 11 и выше.\n\nСобственный код: MIT.\nByeDPI: hufrea/byedpi, MIT.\nkavl: Attractive Chaos, MIT.\nAndroidX: Apache 2.0.\n\nПриложение не связано с Google, YouTube или Geely.\nТексты лицензий включены в APK: assets/licenses.\n\n${UpdatePolicy.REPOSITORY_URL}", "О приложении")
+        showReport("$appName ${BuildConfig.VERSION_NAME}\n\nYouTube в системном WebView. Android 11 и выше.\n\nСобственный код: MIT.\nByeDPI: hufrea/byedpi, MIT.\nkavl: Attractive Chaos, MIT.\nAndroidX: Apache 2.0.\n\nПриложение не связано с Google, YouTube или Geely.\nТексты лицензий включены в APK: assets/licenses.\n\n${UpdatePolicy.REPOSITORY_URL}", "О приложении")
     }
     private fun openProjectUrl(url: String) {
         try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)) }
@@ -311,7 +312,7 @@ class MainActivity : Activity() {
             AlertDialog.Builder(this).setTitle("Откройте ссылку на другом устройстве")
                 .setMessage(url).setPositiveButton("Скопировать") { _, _ ->
                     (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager)
-                        .setPrimaryClip(ClipData.newPlainText("MonjaroTube GitHub", url))
+                        .setPrimaryClip(ClipData.newPlainText("$appName GitHub", url))
                 }.setNegativeButton("Закрыть", null).show()
         }
     }
@@ -637,7 +638,7 @@ class MainActivity : Activity() {
 
     private fun deviceReport() {
         val report = buildString {
-            append("MonjaroTube ${BuildConfig.VERSION_NAME}\nAndroid ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}\n")
+            append("$appName ${BuildConfig.VERSION_NAME}\nAndroid ${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}\n")
             append("Устройство: ${Build.MANUFACTURER} ${Build.MODEL}\nABI: ${Build.SUPPORTED_ABIS.joinToString()}\n")
             val provider = try { WebView.getCurrentWebViewPackage() } catch (_: Throwable) { null }
             append("WebView: ${provider?.packageName} ${provider?.versionName}\nPROXY_OVERRIDE: $proxySupported\n")
@@ -733,7 +734,7 @@ class MainActivity : Activity() {
         val text = TextView(this).apply { this.text = report; textSize = 14f; setTextIsSelectable(true); setPadding(dp(16), dp(12), dp(16), dp(12)) }
         AlertDialog.Builder(this).setTitle(title).setView(ScrollView(this).apply { addView(text) })
             .setPositiveButton("Закрыть", null).setNeutralButton("Копировать") { _, _ ->
-                (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("MonjaroTube", report))
+                (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(appName, report))
             }.show()
     }
     @Deprecated("Android 11 prototype back handling")
