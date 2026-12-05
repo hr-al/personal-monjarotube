@@ -2,8 +2,25 @@
     if (location.protocol !== 'https:' ||
         !['m.youtube.com', 'www.youtube.com', 'youtube.com', 'music.youtube.com'].includes(location.hostname)) return null;
 
-    const container = 'ytm-thumbnail-cover, ytd-thumbnail, .video-thumbnail-container-large, .video-thumbnail-container-compact, .ytThumbnailViewModelImage, .media-item-thumbnail-container';
-    const rows = [];
+    const covers = [
+        'ytm-thumbnail-cover', 'ytd-thumbnail', 'yt-thumbnail-view-model', 'ytm-thumbnail-view-model',
+        '.ytThumbnailViewModelImage', '.video-thumbnail-container-large', '.video-thumbnail-container-compact',
+        '.media-item-thumbnail-container'
+    ].join(',');
+    const cards = [
+        'ytm-video-with-context-renderer', 'ytm-compact-video-renderer', 'ytm-video-renderer',
+        'ytd-video-renderer', 'ytd-grid-video-renderer', 'ytd-rich-grid-media', 'yt-lockup-view-model',
+        'ytm-reel-item-renderer', 'ytm-shorts-lockup-view-model', 'ytm-playlist-renderer'
+    ].join(',');
+    const videoLinks = 'a[href*="/watch?"],a[href*="/shorts/"],a[href*="/playlist?"]';
+    const viewport = window.visualViewport;
+    const left = viewport ? viewport.offsetLeft : 0;
+    const top = viewport ? viewport.offsetTop : 0;
+    const right = left + (viewport ? viewport.width : innerWidth);
+    const bottom = top + (viewport ? viewport.height : innerHeight);
+    const rows = new Map();
+    const stateOrder = ['empty', 'deferred', 'failed', 'pending', 'loaded'];
+
     function coverHost(src) {
         if (!src) return '';
         try {
@@ -13,23 +30,80 @@
         } catch (_) {}
         return '';
     }
-    for (const img of document.images) {
-        const wrapper = img.closest(container);
-        const current = coverHost(img.currentSrc || img.getAttribute('src'));
-        const deferred = coverHost(img.getAttribute('data-src') || img.getAttribute('data-thumb'));
-        if (!wrapper && !current && !deferred) continue;
-        let rect = img.getBoundingClientRect();
-        if ((!rect.width || !rect.height) && wrapper) rect = wrapper.getBoundingClientRect();
-        if (!rect.width || !rect.height || rect.bottom <= 0 || rect.right <= 0 ||
-            rect.top >= innerHeight || rect.left >= innerWidth) continue;
-        const style = getComputedStyle(img);
-        if (style.display === 'none' || style.visibility === 'hidden') continue;
-        const source = img.currentSrc || img.getAttribute('src') || '';
-        const placeholder = !source || source.startsWith('data:');
-        const status = placeholder ? 'deferred' : !img.complete ? 'pending' :
-            img.naturalWidth > 0 ? 'loaded' : 'failed';
-        rows.push({ top: rect.top, left: rect.left, status, host: current || deferred });
+
+    function visibleRect(element) {
+        const rect = element.getBoundingClientRect();
+        if (!rect.width || !rect.height || rect.bottom <= top || rect.right <= left ||
+            rect.top >= bottom || rect.left >= right) return null;
+        const style = getComputedStyle(element);
+        return style.visibility === 'visible' && style.opacity !== '0' ? rect : null;
     }
-    rows.sort((a, b) => a.top - b.top || a.left - b.left);
-    return rows.map(row => [row.status, row.host]);
+
+    function outermost(element, selector) {
+        let match = element.closest(selector);
+        let parent = match && match.parentElement && match.parentElement.closest(selector);
+        while (parent) {
+            match = parent;
+            parent = match.parentElement && match.parentElement.closest(selector);
+        }
+        return match;
+    }
+
+    function coverKey(element) {
+        const card = outermost(element, cards);
+        if (card) return card;
+        const wrapper = outermost(element, covers);
+        const anchor = (wrapper || element).closest(videoLinks);
+        return anchor || wrapper || element;
+    }
+
+    function record(key, rect, status, host = '') {
+        const previous = rows.get(key);
+        if (!previous || stateOrder.indexOf(status) > stateOrder.indexOf(previous.status)) {
+            rows.set(key, { top: rect.top, left: rect.left, status, host });
+        }
+    }
+
+    // A card can remain visible after the page removes its image or the entire thumbnail slot.
+    for (const card of document.querySelectorAll(cards)) {
+        const rect = visibleRect(card);
+        if (rect) record(coverKey(card), rect, 'empty');
+    }
+    for (const wrapper of document.querySelectorAll(covers)) {
+        const rect = visibleRect(wrapper);
+        if (rect) record(coverKey(wrapper), rect, 'empty');
+    }
+    for (const img of document.images) {
+        const source = img.currentSrc || img.getAttribute('src') || '';
+        const host = coverHost(source);
+        const deferredHost = coverHost(img.getAttribute('data-src')) || coverHost(img.getAttribute('data-thumb'));
+        const wrapper = img.closest(covers);
+        if (!wrapper && !host && !deferredHost) continue;
+        const rect = visibleRect(img);
+        const wrapperRect = wrapper && visibleRect(wrapper);
+        if (!rect && !wrapperRect) continue;
+
+        const key = coverKey(img);
+        if (!source || source.startsWith('data:')) {
+            if (deferredHost || img.getAttribute('srcset')) record(key, wrapperRect || rect, 'deferred', deferredHost);
+        } else if (!img.complete) {
+            record(key, wrapperRect || rect, 'pending', host);
+        } else if (img.naturalWidth === 0) {
+            record(key, wrapperRect || rect, 'failed', host);
+        } else if (rect) {
+            record(key, rect, 'loaded', host);
+        }
+    }
+    // Fall back to thumbnail-sized links in markup without a recognized card or slot.
+    for (const link of document.querySelectorAll(videoLinks)) {
+        if (link.closest(cards) || link.textContent.trim()) continue;
+        const rect = visibleRect(link);
+        if (rect && rect.width >= 64 && rect.height >= 40) record(coverKey(link), rect, 'empty');
+    }
+    return {
+        readyState: document.readyState,
+        covers: Array.from(rows.values())
+            .sort((a, b) => a.top - b.top || a.left - b.left)
+            .map(row => [row.status, row.host])
+    };
 })()

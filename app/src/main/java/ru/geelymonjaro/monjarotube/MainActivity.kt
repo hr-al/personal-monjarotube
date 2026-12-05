@@ -631,7 +631,7 @@ class MainActivity : Activity() {
             if (view !== browser || page != pageStartedAt) {
                 showReport("Страница сменилась. Повторите проверку в открытом каталоге.", "Обложки")
             } else {
-                showReport(CoverReport.format(raw, coverErrors.summary()), "Обложки")
+                showReport(CoverReport.format(raw, view.progress, coverErrors.summary()), "Обложки")
             }
         }
     }
