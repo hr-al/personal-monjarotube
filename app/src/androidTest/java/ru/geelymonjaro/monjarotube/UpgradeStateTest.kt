@@ -30,6 +30,10 @@ class UpgradeStateTest {
             .putBoolean("keepScreenOn", false).putBoolean("lastPage", true)
             .putString("lastPageUrl", "https://m.youtube.com/results?search_query=upgrade-test")
             .putInt("upgradeTestUid", context.applicationInfo.uid).commit()
+        InstrumentationRegistry.getArguments().getString("betaOptIn")?.let { enabled ->
+            assertTrue(context.getSharedPreferences("dpi", 0).edit()
+                .putBoolean(UpdatePolicy.BETA_PREFERENCE, enabled.toBooleanStrict()).commit())
+        }
         val completed = CountDownLatch(1)
         instrumentation.runOnMainSync {
             CookieManager.getInstance().setCookie("https://example.test/",
@@ -61,6 +65,9 @@ class UpgradeStateTest {
             assertEquals(2, prefs.getInt("accountVariant", -1))
             assertFalse(prefs.getBoolean("keepScreenOn", true))
             assertTrue(prefs.getBoolean("lastPage", false))
+            InstrumentationRegistry.getArguments().getString("betaOptIn")?.let { enabled ->
+                assertEquals(enabled.toBooleanStrict(), prefs.getBoolean(UpdatePolicy.BETA_PREFERENCE, false))
+            }
             instrumentation.runOnMainSync {
                 assertTrue(CookieManager.getInstance().getCookie("https://example.test/")
                     ?.contains("monjaro_upgrade_test=kept") == true)
